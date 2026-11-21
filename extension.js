@@ -14,6 +14,7 @@ import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 
 function formatPreview(text) {
     if (!text) return '';
@@ -37,7 +38,7 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
         GObject.registerClass(this);
     }
 
-    constructor(text, isPinned, onSelect, onTogglePin, onDelete) {
+    constructor(text, isPinned, onSelect, onTogglePin, onDelete, onActive) {
         super({
             style_class: 'affix-item',
             reactive: true,
@@ -98,6 +99,26 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
         this.connect('activate', () => {
             onSelect(this._rawText);
         });
+
+        // Keyboard navigation shortcuts when focused
+        this.connect('key-press-event', (actor, event) => {
+            const sym = event.get_key_symbol();
+            if (sym === Clutter.KEY_Delete || sym === Clutter.KEY_BackSpace) {
+                onDelete(this._rawText);
+                return Clutter.EVENT_STOP;
+            } else if (sym === Clutter.KEY_p || sym === Clutter.KEY_P) {
+                onTogglePin(this._rawText);
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
+
+        // Auto-scroll when navigated with arrow keys or tab
+        this.connect('notify::active', () => {
+            if (this.active && onActive) {
+                onActive(this);
+            }
+        });
     }
 
     get rawText() {
@@ -106,7 +127,10 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
 
     matches(query) {
         if (!query) return true;
-        return this._rawText.toLowerCase().includes(query.toLowerCase());
+        const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+        if (terms.length === 0) return true;
+        const text = this._rawText.toLowerCase();
+        return terms.every(term => text.includes(term));
     }
 }
 
@@ -243,11 +267,25 @@ class AffixIndicator extends PanelMenu.Button {
 
         this.menu.connect('open-state-changed', (menu, isOpen) => {
             if (isOpen) {
+                this._extension.snapshotTargetWindow();
+                if (this._extension.isMenuDirty) {
+                    this._extension.rebuildMenu();
+                }
                 this._searchEntry.set_text('');
                 this._extension.filter('');
                 this._searchEntry.grab_key_focus();
             }
         });
+    }
+
+    ensureVisible(actor) {
+        if (this._scrollView && actor) {
+            try {
+                ensureActorVisibleInScrollView(this._scrollView, actor);
+            } catch {
+                // Ignore if not in scroll tree
+            }
+        }
     }
 
     get pinnedSection() { return this._pinnedSection; }
@@ -257,6 +295,7 @@ class AffixIndicator extends PanelMenu.Button {
     get emptyItem() { return this._emptyItem; }
     get countLabel() { return this._countLabel; }
     get searchEntry() { return this._searchEntry; }
+    get scrollView() { return this._scrollView; }
 }
 
 export default class AffixExtension extends Extension {
@@ -268,6 +307,8 @@ export default class AffixExtension extends Extension {
         this._isInternalCopy = false;
         this._lastNormalWindow = null;
         this._saveTimeoutId = 0;
+        this._vkb = null;
+        this._menuDirty = true;
 
         this._loadHistory();
 
@@ -297,6 +338,38 @@ export default class AffixExtension extends Extension {
         this._history = [];
         this._items = [];
         this._settings = null;
+        this._vkb = null;
+        this._lastNormalWindow = null;
+    }
+
+    get isMenuDirty() {
+        return this._menuDirty;
+    }
+
+    rebuildMenu() {
+        this._rebuildMenu();
+    }
+
+    snapshotTargetWindow() {
+        this._snapshotTargetWindow();
+    }
+
+    _getVirtualKeyboard() {
+        if (!this._vkb) {
+            try {
+                // In modern GNOME Shell (45+ / 51+), get Clutter.Seat from the active input device
+                const device = global.backend?.get_last_input_device?.();
+                const seat = device ? device.get_seat() : null;
+                if (seat) {
+                    this._vkb = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+                } else {
+                    console.warn('[Affix] Could not retrieve Clutter.Seat from active input device');
+                }
+            } catch (e) {
+                console.error(`[Affix] Failed to create virtual keyboard device: ${e}`);
+            }
+        }
+        return this._vkb;
     }
 
     _bindShortcuts() {
@@ -374,7 +447,7 @@ export default class AffixExtension extends Extension {
             win.get_sandboxed_app_id() ||
             ''
         ).toLowerCase();
-        return /ptyxis|terminal|console|alacritty|kitty|foot|wezterm|xterm|konsole/.test(wmClass);
+        return /ptyxis|terminal|console|alacritty|kitty|foot|wezterm|xterm|konsole|ghostty|blackbox|tilix|rio|guake|tilda/.test(wmClass);
     }
 
     _addClipboardText(text) {
@@ -394,7 +467,10 @@ export default class AffixExtension extends Extension {
             this._history.pop();
         }
 
-        this._rebuildMenu();
+        this._menuDirty = true;
+        if (this._indicator?.menu?.isOpen) {
+            this._rebuildMenu();
+        }
         this._queueSave();
     }
 
@@ -413,12 +489,16 @@ export default class AffixExtension extends Extension {
         // Yield for window focus restoration, then inject keystroke
         GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
             try {
-                const seat = Clutter.get_default_backend().get_default_seat();
-                const vkb = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
-                const now = GLib.get_monotonic_time();
+                if (this._lastNormalWindow) {
+                    this._lastNormalWindow.activate(global.get_current_time());
+                }
 
-                const press = (key) => vkb.notify_keyval(now, key, Clutter.KeyState.PRESSED);
-                const release = (key) => vkb.notify_keyval(now, key, Clutter.KeyState.RELEASED);
+                const vkb = this._getVirtualKeyboard();
+                if (!vkb) return GLib.SOURCE_REMOVE;
+
+                let time = GLib.get_monotonic_time();
+                const press = (key) => vkb.notify_keyval(time++, key, Clutter.KeyState.PRESSED);
+                const release = (key) => vkb.notify_keyval(time++, key, Clutter.KeyState.RELEASED);
 
                 if (isTerminal) {
                     press(Clutter.KEY_Control_L);
@@ -485,9 +565,8 @@ export default class AffixExtension extends Extension {
     }
 
     filter(query) {
-        const q = (query || '').trim().toLowerCase();
         for (const item of this._items) {
-            item.visible = item.matches(q);
+            item.visible = item.matches(query);
         }
 
         // Adjust section headers visibility
@@ -517,7 +596,8 @@ export default class AffixExtension extends Extension {
                 true,
                 (t) => this.affixItem(t),
                 (t) => this.togglePin(t),
-                (t) => this.deleteItem(t)
+                (t) => this.deleteItem(t),
+                null
             );
             this._indicator.pinnedSection.addMenuItem(item);
             this._items.push(item);
@@ -530,7 +610,8 @@ export default class AffixExtension extends Extension {
                 false,
                 (t) => this.affixItem(t),
                 (t) => this.togglePin(t),
-                (t) => this.deleteItem(t)
+                (t) => this.deleteItem(t),
+                (it) => this._indicator.ensureVisible(it)
             );
             this._indicator.historySection.addMenuItem(item);
             this._items.push(item);
@@ -545,6 +626,7 @@ export default class AffixExtension extends Extension {
         this._indicator.emptyItem.visible = (totalCount === 0);
 
         this._indicator.countLabel.text = `${this._history.length} items (${this._pinned.length} pinned)`;
+        this._menuDirty = false;
     }
 
     _loadHistory() {
