@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist gettext-domain="affix">
+  <schema id="org.gnome.shell.extensions.affix" path="/org/gnome/shell/extensions/affix/">
+    <key name="toggle-shortcut" type="as">
+      <default><![CDATA[['<Super>v']]]></default>
+      <summary>Toggle Affix Clipboard History</summary>
+      <description>Keybinding shortcut to summon the Affix clipboard menu</description>
+    </key>
+    <key name="max-history-items" type="i">
+      <default>25</default>
+      <summary>Maximum unpinned items</summary>
+      <description>Maximum number of unpinned history items to retain in memory</description>
+    </key>
+    <key name="smart-terminal-paste" type="b">
+      <default>true</default>
+      <summary>Smart Terminal Paste</summary>
+      <description>Automatically detect terminal emulators and use Ctrl+Shift+V</description>
+    </key>
+  </schema>
+</schemalist>

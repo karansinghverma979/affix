@@ -11,6 +11,7 @@
 *.tar.gz
 dist/
 build/
+schemas/gschemas.compiled
 
 # Runtime / Local state (history cache should never be committed)
 history.json

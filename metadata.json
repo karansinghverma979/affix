@@ -1,0 +1,9 @@
+{
+  "name": "Affix",
+  "description": "Smart, lightweight clipboard injection for GNOME Shell with context-aware auto-paste.",
+  "uuid": "affix@karan.github.io",
+  "shell-version": [ "51" ],
+  "version": 1,
+  "url": "https://github.com/karan/affix",
+  "settings-schema": "org.gnome.shell.extensions.affix"
+}

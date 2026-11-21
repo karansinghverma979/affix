@@ -1,0 +1,105 @@
+/* Affix — GNOME Shell Stylesheet */
+
+.affix-menu {
+    min-width: 320px;
+    max-width: 440px;
+}
+
+.affix-search-container {
+    padding: 6px 12px;
+}
+
+.affix-search-entry {
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 10pt;
+    min-width: 280px;
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #ffffff;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.affix-search-entry:focus {
+    border-color: #3584e4;
+    background-color: rgba(255, 255, 255, 0.12);
+}
+
+.affix-scroll-view {
+    max-height: 380px;
+}
+
+.affix-section-header {
+    font-size: 8.5pt;
+    font-weight: bold;
+    color: rgba(255, 255, 255, 0.45);
+    padding: 4px 14px;
+    letter-spacing: 0.8px;
+}
+
+.affix-item {
+    padding: 6px 12px;
+    border-radius: 6px;
+    margin: 2px 4px;
+}
+
+.affix-item:hover, .affix-item:focus {
+    background-color: rgba(255, 255, 255, 0.1);
+}
+
+.affix-item-label {
+    font-size: 9.5pt;
+    color: #e0e0e0;
+}
+
+.affix-item-pinned {
+    color: #78aeed;
+}
+
+.affix-actions-box {
+    spacing: 6px;
+}
+
+.affix-icon-btn {
+    padding: 4px;
+    border-radius: 4px;
+    color: rgba(255, 255, 255, 0.5);
+}
+
+.affix-icon-btn:hover {
+    color: #ffffff;
+    background-color: rgba(255, 255, 255, 0.15);
+}
+
+.affix-icon-btn-active {
+    color: #f6d32d;
+}
+
+.affix-empty-label {
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 9pt;
+    font-style: italic;
+    padding: 16px;
+    text-align: center;
+}
+
+.affix-footer {
+    padding: 4px 12px;
+    spacing: 12px;
+}
+
+.affix-clear-btn {
+    font-size: 9pt;
+    color: #f66151;
+    padding: 4px 8px;
+    border-radius: 6px;
+}
+
+.affix-clear-btn:hover {
+    background-color: rgba(246, 97, 81, 0.2);
+    color: #ff7b63;
+}
+
+.affix-count-label {
+    font-size: 8.5pt;
+    color: rgba(255, 255, 255, 0.4);
+}
