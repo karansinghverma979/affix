@@ -1,0 +1,23 @@
+# OS & Editor artifacts
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+
+# Build & packaging artifacts
+*.zip
+*.tar.gz
+dist/
+build/
+
+# Runtime / Local state (history cache should never be committed)
+history.json
+*.log
+.cache/
+
+# Node / JS tooling (if linters/formatters are added)
+node_modules/
+.npm/
+.pnpm-store/
