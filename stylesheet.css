@@ -1,27 +1,34 @@
 /* Affix — GNOME Shell Stylesheet */
 
 .affix-menu {
-    min-width: 320px;
-    max-width: 440px;
+    min-width: 380px;
+    max-width: 460px;
 }
 
 .affix-search-container {
-    padding: 6px 12px;
+    padding: 8px 12px 6px 12px;
 }
 
 .affix-search-entry {
-    border-radius: 8px;
-    padding: 6px 10px;
+    border-radius: 10px;
+    padding: 8px 12px;
     font-size: 10pt;
-    min-width: 280px;
-    background-color: rgba(255, 255, 255, 0.08);
+    min-width: 320px;
+    background-color: rgba(255, 255, 255, 0.07);
     color: #ffffff;
     border: 1px solid rgba(255, 255, 255, 0.12);
+    transition-duration: 150ms;
 }
 
 .affix-search-entry:focus {
     border-color: #3584e4;
-    background-color: rgba(255, 255, 255, 0.12);
+    background-color: rgba(255, 255, 255, 0.11);
+    box-shadow: 0 0 0 2px rgba(53, 132, 228, 0.25);
+}
+
+.affix-search-icon {
+    color: rgba(255, 255, 255, 0.5);
+    padding: 0 4px;
 }
 
 .affix-scroll-view {
@@ -29,86 +36,141 @@
 }
 
 .affix-section-header {
-    font-size: 8.5pt;
-    font-weight: bold;
-    color: rgba(255, 255, 255, 0.45);
-    padding: 4px 14px;
-    letter-spacing: 0.8px;
+    font-size: 7.5pt;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.42);
+    padding: 6px 14px 2px 14px;
+    letter-spacing: 1px;
 }
 
 .affix-item {
-    padding: 6px 12px;
-    border-radius: 6px;
-    margin: 2px 4px;
-    spacing: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    margin: 2px 6px;
+    spacing: 10px;
+    border: 1px solid transparent;
+    transition-duration: 120ms;
 }
 
-.affix-item:hover, .affix-item:focus {
-    background-color: rgba(255, 255, 255, 0.1);
+.affix-item:hover,
+.affix-item:focus,
+.affix-item:active {
+    background-color: rgba(255, 255, 255, 0.09);
+    border-color: rgba(255, 255, 255, 0.08);
+}
+
+.affix-item-pinned-row {
+    background-color: rgba(120, 174, 237, 0.06);
+    border-color: rgba(120, 174, 237, 0.12);
+}
+
+.affix-item-pinned-row:hover,
+.affix-item-pinned-row:focus {
+    background-color: rgba(120, 174, 237, 0.14);
+    border-color: rgba(120, 174, 237, 0.24);
 }
 
 .affix-item-index {
-    font-size: 8pt;
-    color: rgba(255, 255, 255, 0.32);
-    min-width: 14px;
+    font-size: 7.5pt;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.55);
+    background-color: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 5px;
+    padding: 1px 5px;
+    min-width: 16px;
+    text-align: center;
 }
 
 .affix-item-label {
     font-size: 9.5pt;
-    color: #e0e0e0;
+    color: #ebebeb;
 }
 
 .affix-item-pinned {
-    color: #78aeed;
+    color: #99c1f1;
+    font-weight: 500;
 }
 
 .affix-actions-box {
-    spacing: 6px;
+    spacing: 4px;
 }
 
 .affix-icon-btn {
-    padding: 4px;
-    border-radius: 4px;
-    color: rgba(255, 255, 255, 0.5);
+    padding: 5px;
+    border-radius: 6px;
+    color: rgba(255, 255, 255, 0.45);
+    transition-duration: 120ms;
 }
 
-.affix-icon-btn:hover {
+.affix-icon-btn:hover,
+.affix-icon-btn:focus {
     color: #ffffff;
-    background-color: rgba(255, 255, 255, 0.15);
+    background-color: rgba(255, 255, 255, 0.14);
 }
 
 .affix-icon-btn-active {
     color: #f6d32d;
+    background-color: rgba(246, 211, 45, 0.12);
+}
+
+.affix-icon-btn-active:hover {
+    color: #f8e45c;
+    background-color: rgba(246, 211, 45, 0.22);
+}
+
+.affix-delete-btn:hover,
+.affix-delete-btn:focus {
+    color: #ff7b63;
+    background-color: rgba(246, 97, 81, 0.18);
+}
+
+.affix-empty-container {
+    padding: 20px 16px;
+}
+
+.affix-empty-box {
+    spacing: 8px;
+}
+
+.affix-empty-icon {
+    color: rgba(255, 255, 255, 0.22);
 }
 
 .affix-empty-label {
-    color: rgba(255, 255, 255, 0.4);
-    font-size: 9pt;
-    font-style: italic;
-    padding: 16px;
+    color: rgba(255, 255, 255, 0.45);
+    font-size: 9.5pt;
     text-align: center;
 }
 
 .affix-footer {
-    padding: 4px 12px;
-    spacing: 12px;
+    padding: 6px 12px 8px 12px;
+}
+
+.affix-footer-box {
+    spacing: 6px;
 }
 
 .affix-clear-btn {
-    font-size: 9pt;
+    font-size: 8.5pt;
+    font-weight: 500;
     color: #f66151;
-    padding: 4px 8px;
+    padding: 5px 10px;
     border-radius: 6px;
+    background-color: rgba(246, 97, 81, 0.08);
+    transition-duration: 120ms;
 }
 
-.affix-clear-btn:hover {
+.affix-clear-btn:hover,
+.affix-clear-btn:focus {
     background-color: rgba(246, 97, 81, 0.2);
     color: #ff7b63;
 }
 
 .affix-count-label {
-    font-size: 8.5pt;
-    color: rgba(255, 255, 255, 0.4);
+    font-size: 8pt;
+    color: rgba(255, 255, 255, 0.42);
+    padding-right: 2px;
 }
 
 .affix-icon-paused {
@@ -116,17 +178,19 @@
 }
 
 .affix-pause-btn {
-    padding: 4px 8px;
+    padding: 5px 8px;
     border-radius: 6px;
     color: rgba(255, 255, 255, 0.65);
+    transition-duration: 120ms;
 }
 
-.affix-pause-btn:hover {
-    background-color: rgba(255, 255, 255, 0.12);
+.affix-pause-btn:hover,
+.affix-pause-btn:focus {
+    background-color: rgba(255, 255, 255, 0.14);
     color: #ffffff;
 }
 
 .affix-pause-btn-active {
     color: #f6d32d;
-    background-color: rgba(246, 211, 45, 0.15);
+    background-color: rgba(246, 211, 45, 0.16);
 }

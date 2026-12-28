@@ -33,6 +33,9 @@ function formatPreview(text) {
             // fallback to raw text
         }
     }
+    if (/^https?:\/\/\S+$/i.test(text.trim())) {
+        return `🔗 ${text.trim().slice(0, PREVIEW_MAX_CHARS)}`;
+    }
     return text.slice(0, PREVIEW_MAX_CHARS).replace(/\s+/g, ' ').trim();
 }
 
@@ -53,7 +56,7 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
 
     constructor(text, isPinned, callbacks) {
         super({
-            style_class: 'affix-item',
+            style_class: `affix-item ${isPinned ? 'affix-item-pinned-row' : ''}`,
             reactive: true,
             can_focus: true,
         });
@@ -65,6 +68,7 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
             text: '',
             style_class: 'affix-item-index',
             y_align: Clutter.ActorAlign.CENTER,
+            visible: false,
         });
         this.add_child(this._indexLabel);
 
@@ -101,7 +105,7 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
 
         // Delete button
         const delBtn = new St.Button({
-            style_class: 'affix-icon-btn',
+            style_class: 'affix-icon-btn affix-delete-btn',
             can_focus: true,
         });
         delBtn.add_child(new St.Icon({
@@ -157,7 +161,9 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
     }
 
     setQuickIndex(index) {
-        this._indexLabel.text = (index >= 0 && index < 9) ? `${index + 1}` : '';
+        const show = index >= 0 && index < 9;
+        this._indexLabel.visible = show;
+        this._indexLabel.text = show ? `${index + 1}` : '';
     }
 
     get rawText() {
@@ -206,15 +212,31 @@ class AffixIndicator extends PanelMenu.Button {
 
         this._searchEntry = new St.Entry({
             style_class: 'affix-search-entry',
-            hint_text: 'Type to filter history...',
+            hint_text: 'Search clipboard history...',
             can_focus: true,
             x_expand: true,
+        });
+        this._searchEntry.set_primary_icon(new St.Icon({
+            icon_name: 'edit-find-symbolic',
+            style_class: 'affix-search-icon',
+            icon_size: 14,
+        }));
+        this._clearSearchIcon = new St.Icon({
+            icon_name: 'edit-clear-symbolic',
+            style_class: 'affix-search-icon',
+            icon_size: 14,
+        });
+        this._searchEntry.connect('secondary-icon-clicked', () => {
+            this._searchEntry.set_text('');
+            this._searchEntry.grab_key_focus();
         });
         this._searchContainer.add_child(this._searchEntry);
         this.menu.addMenuItem(this._searchContainer);
 
         this._searchEntry.clutter_text.connect('text-changed', () => {
-            this._extension.filter(this._searchEntry.get_text());
+            const text = this._searchEntry.get_text();
+            this._searchEntry.set_secondary_icon(text ? this._clearSearchIcon : null);
+            this._extension.filter(text);
         });
 
         this._searchEntry.clutter_text.connect('key-press-event', (actor, event) => {
@@ -286,9 +308,27 @@ class AffixIndicator extends PanelMenu.Button {
         this._emptyItem = new PopupMenu.PopupBaseMenuItem({
             reactive: false,
             can_focus: false,
-            style_class: 'affix-empty-label',
+            style_class: 'affix-empty-container',
         });
-        this._emptyItem.add_child(new St.Label({text: 'Clipboard history is empty'}));
+        const emptyBox = new St.BoxLayout({
+            vertical: true,
+            x_expand: true,
+            x_align: Clutter.ActorAlign.CENTER,
+            style_class: 'affix-empty-box',
+        });
+        emptyBox.add_child(new St.Icon({
+            icon_name: 'edit-paste-symbolic',
+            icon_size: 28,
+            style_class: 'affix-empty-icon',
+            x_align: Clutter.ActorAlign.CENTER,
+        }));
+        this._emptyTitle = new St.Label({
+            text: 'Clipboard history is empty',
+            style_class: 'affix-empty-label',
+            x_align: Clutter.ActorAlign.CENTER,
+        });
+        emptyBox.add_child(this._emptyTitle);
+        this._emptyItem.add_child(emptyBox);
         this.menu.addMenuItem(this._emptyItem);
 
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
@@ -299,7 +339,11 @@ class AffixIndicator extends PanelMenu.Button {
             can_focus: false,
             style_class: 'affix-footer',
         });
-        const footerBox = new St.BoxLayout({x_expand: true, y_align: Clutter.ActorAlign.CENTER});
+        const footerBox = new St.BoxLayout({
+            x_expand: true,
+            y_align: Clutter.ActorAlign.CENTER,
+            style_class: 'affix-footer-box',
+        });
 
         this._clearBtn = new St.Button({
             label: 'Clear History',
@@ -397,6 +441,7 @@ class AffixIndicator extends PanelMenu.Button {
     get pinnedHeader() { return this._pinnedHeader; }
     get historyHeader() { return this._historyHeader; }
     get emptyItem() { return this._emptyItem; }
+    get emptyTitle() { return this._emptyTitle; }
     get countLabel() { return this._countLabel; }
     get searchEntry() { return this._searchEntry; }
     get scrollView() { return this._scrollView; }
@@ -784,6 +829,7 @@ export default class AffixExtension extends Extension {
         this._indicator.pinnedHeader.visible = hasVisiblePinned;
         this._indicator.historyHeader.visible = hasVisibleHistory;
         this._indicator.emptyItem.visible = (!hasVisiblePinned && !hasVisibleHistory);
+        this._indicator.emptyTitle.text = query ? 'No matching snippets' : 'Clipboard history is empty';
         this._updateQuickIndices();
     }
 
@@ -855,6 +901,7 @@ export default class AffixExtension extends Extension {
         this._indicator.pinnedHeader.visible = hasPinned;
         this._indicator.historyHeader.visible = hasHistory;
         this._indicator.emptyItem.visible = (totalCount === 0);
+        this._indicator.emptyTitle.text = 'Clipboard history is empty';
 
         this._indicator.countLabel.text = `${this._history.length} items (${this._pinned.length} pinned)`;
 
