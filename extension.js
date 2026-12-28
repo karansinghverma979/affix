@@ -16,6 +16,9 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import {ensureActorVisibleInScrollView} from 'resource:///org/gnome/shell/misc/animationUtils.js';
 
+const MAX_ENTRY_LENGTH = 100_000;
+const PREVIEW_MAX_CHARS = 300;
+
 function formatPreview(text) {
     if (!text) return '';
     if (text.startsWith('file://')) {
@@ -30,7 +33,17 @@ function formatPreview(text) {
             // fallback to raw text
         }
     }
-    return text.replace(/\s+/g, ' ').trim();
+    return text.slice(0, PREVIEW_MAX_CHARS).replace(/\s+/g, ' ').trim();
+}
+
+function getQuickPasteIndex(event) {
+    const state = event.get_state();
+    if (!(state & Clutter.ModifierType.MOD1_MASK)) return -1;
+    const sym = event.get_key_symbol();
+    if (sym >= Clutter.KEY_1 && sym <= Clutter.KEY_9) {
+        return sym - Clutter.KEY_1;
+    }
+    return -1;
 }
 
 class AffixItem extends PopupMenu.PopupBaseMenuItem {
@@ -38,7 +51,7 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
         GObject.registerClass(this);
     }
 
-    constructor(text, isPinned, onSelect, onTogglePin, onDelete, onActive) {
+    constructor(text, isPinned, callbacks) {
         super({
             style_class: 'affix-item',
             reactive: true,
@@ -47,6 +60,13 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
 
         this._rawText = text;
         this._isPinned = isPinned;
+
+        this._indexLabel = new St.Label({
+            text: '',
+            style_class: 'affix-item-index',
+            y_align: Clutter.ActorAlign.CENTER,
+        });
+        this.add_child(this._indexLabel);
 
         const preview = formatPreview(text);
 
@@ -74,7 +94,7 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
             icon_size: 14,
         }));
         pinBtn.connect('clicked', () => {
-            onTogglePin(this._rawText);
+            callbacks.onTogglePin(this._rawText);
             return Clutter.EVENT_STOP;
         });
         actionsBox.add_child(pinBtn);
@@ -89,7 +109,7 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
             icon_size: 14,
         }));
         delBtn.connect('clicked', () => {
-            onDelete(this._rawText);
+            callbacks.onDelete(this._rawText);
             return Clutter.EVENT_STOP;
         });
         actionsBox.add_child(delBtn);
@@ -97,17 +117,32 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
         this.add_child(actionsBox);
 
         this.connect('activate', () => {
-            onSelect(this._rawText);
+            callbacks.onSelect(this._rawText);
         });
 
         // Keyboard navigation shortcuts when focused
         this.connect('key-press-event', (actor, event) => {
+            const quickIdx = getQuickPasteIndex(event);
+            if (quickIdx !== -1) {
+                callbacks.onQuickPaste(quickIdx);
+                return Clutter.EVENT_STOP;
+            }
+
             const sym = event.get_key_symbol();
-            if (sym === Clutter.KEY_Delete || sym === Clutter.KEY_BackSpace) {
-                onDelete(this._rawText);
+            const state = event.get_state();
+            if ((sym === Clutter.KEY_Return || sym === Clutter.KEY_KP_Enter) &&
+                (state & Clutter.ModifierType.SHIFT_MASK)) {
+                callbacks.onCopyOnly(this._rawText);
+                return Clutter.EVENT_STOP;
+            } else if ((sym === Clutter.KEY_c || sym === Clutter.KEY_C) &&
+                (state & Clutter.ModifierType.CONTROL_MASK)) {
+                callbacks.onCopyOnly(this._rawText);
+                return Clutter.EVENT_STOP;
+            } else if (sym === Clutter.KEY_Delete || sym === Clutter.KEY_BackSpace) {
+                callbacks.onDelete(this._rawText);
                 return Clutter.EVENT_STOP;
             } else if (sym === Clutter.KEY_p || sym === Clutter.KEY_P) {
-                onTogglePin(this._rawText);
+                callbacks.onTogglePin(this._rawText);
                 return Clutter.EVENT_STOP;
             }
             return Clutter.EVENT_PROPAGATE;
@@ -115,10 +150,14 @@ class AffixItem extends PopupMenu.PopupBaseMenuItem {
 
         // Auto-scroll when navigated with arrow keys or tab
         this.connect('notify::active', () => {
-            if (this.active && onActive) {
-                onActive(this);
+            if (this.active && callbacks.onActive) {
+                callbacks.onActive(this);
             }
         });
+    }
+
+    setQuickIndex(index) {
+        this._indexLabel.text = (index >= 0 && index < 9) ? `${index + 1}` : '';
     }
 
     get rawText() {
@@ -143,11 +182,19 @@ class AffixIndicator extends PanelMenu.Button {
         super(0.0, 'Affix', false);
         this._extension = extension;
 
-        const icon = new St.Icon({
+        this._icon = new St.Icon({
             icon_name: 'edit-paste-symbolic',
             style_class: 'system-status-icon',
         });
-        this.add_child(icon);
+        this.add_child(this._icon);
+
+        this.connect('button-press-event', (actor, event) => {
+            if (event.get_button() === Clutter.BUTTON_MIDDLE) {
+                this._extension.togglePaused();
+                return Clutter.EVENT_STOP;
+            }
+            return Clutter.EVENT_PROPAGATE;
+        });
 
         this.menu.box.add_style_class_name('affix-menu');
 
@@ -171,14 +218,25 @@ class AffixIndicator extends PanelMenu.Button {
         });
 
         this._searchEntry.clutter_text.connect('key-press-event', (actor, event) => {
+            const quickIdx = getQuickPasteIndex(event);
+            if (quickIdx !== -1) {
+                this._extension.affixVisibleIndex(quickIdx);
+                return Clutter.EVENT_STOP;
+            }
+
             const sym = event.get_key_symbol();
+            const state = event.get_state();
             if (sym === Clutter.KEY_Escape) {
                 this.menu.close();
                 return Clutter.EVENT_STOP;
             } else if (sym === Clutter.KEY_Return || sym === Clutter.KEY_KP_Enter) {
                 const first = this._extension.getFirstVisibleItem();
                 if (first) {
-                    this._extension.affixItem(first.rawText);
+                    if (state & Clutter.ModifierType.SHIFT_MASK) {
+                        this._extension.copyOnly(first.rawText);
+                    } else {
+                        this._extension.affixItem(first.rawText);
+                    }
                     return Clutter.EVENT_STOP;
                 }
             } else if (sym === Clutter.KEY_Down) {
@@ -253,6 +311,34 @@ class AffixIndicator extends PanelMenu.Button {
         });
         footerBox.add_child(this._clearBtn);
 
+        this._pauseBtn = new St.Button({
+            style_class: 'affix-pause-btn',
+            can_focus: true,
+        });
+        this._pauseIcon = new St.Icon({
+            icon_name: 'media-playback-pause-symbolic',
+            icon_size: 14,
+        });
+        this._pauseBtn.add_child(this._pauseIcon);
+        this._pauseBtn.connect('clicked', () => {
+            this._extension.togglePaused();
+        });
+        footerBox.add_child(this._pauseBtn);
+
+        this._prefsBtn = new St.Button({
+            style_class: 'affix-icon-btn',
+            can_focus: true,
+        });
+        this._prefsBtn.add_child(new St.Icon({
+            icon_name: 'preferences-system-symbolic',
+            icon_size: 14,
+        }));
+        this._prefsBtn.connect('clicked', () => {
+            this.menu.close();
+            this._extension.openPreferences();
+        });
+        footerBox.add_child(this._prefsBtn);
+
         this._countLabel = new St.Label({
             text: '0 items',
             style_class: 'affix-count-label',
@@ -266,6 +352,7 @@ class AffixIndicator extends PanelMenu.Button {
         this.menu.addMenuItem(this._footer);
 
         this.menu.connect('open-state-changed', (menu, isOpen) => {
+            if (!this._extension) return;
             if (isOpen) {
                 this._extension.snapshotTargetWindow();
                 if (this._extension.isMenuDirty) {
@@ -278,6 +365,11 @@ class AffixIndicator extends PanelMenu.Button {
         });
     }
 
+    destroy() {
+        this._extension = null;
+        super.destroy();
+    }
+
     ensureVisible(actor) {
         if (this._scrollView && actor) {
             try {
@@ -285,6 +377,18 @@ class AffixIndicator extends PanelMenu.Button {
             } catch {
                 // Ignore if not in scroll tree
             }
+        }
+    }
+
+    setPausedState(isPaused) {
+        if (isPaused) {
+            this._icon.add_style_class_name('affix-icon-paused');
+            this._pauseBtn.add_style_class_name('affix-pause-btn-active');
+            this._pauseIcon.icon_name = 'media-playback-start-symbolic';
+        } else {
+            this._icon.remove_style_class_name('affix-icon-paused');
+            this._pauseBtn.remove_style_class_name('affix-pause-btn-active');
+            this._pauseIcon.icon_name = 'media-playback-pause-symbolic';
         }
     }
 
@@ -304,9 +408,11 @@ export default class AffixExtension extends Extension {
         this._pinned = [];
         this._history = [];
         this._items = [];
-        this._isInternalCopy = false;
+        this._ignoreInternalText = null;
         this._lastNormalWindow = null;
         this._saveTimeoutId = 0;
+        this._pasteTimeoutId = 0;
+        this._internalCopyTimeoutId = 0;
         this._vkb = null;
         this._menuDirty = true;
 
@@ -317,6 +423,7 @@ export default class AffixExtension extends Extension {
 
         this._bindShortcuts();
         this._setupListeners();
+        this._syncPausedState();
         this._rebuildMenu();
     }
 
@@ -324,6 +431,15 @@ export default class AffixExtension extends Extension {
         if (this._saveTimeoutId) {
             GLib.Source.remove(this._saveTimeoutId);
             this._saveTimeoutId = 0;
+            this._saveHistory(true);
+        }
+        if (this._pasteTimeoutId) {
+            GLib.Source.remove(this._pasteTimeoutId);
+            this._pasteTimeoutId = 0;
+        }
+        if (this._internalCopyTimeoutId) {
+            GLib.Source.remove(this._internalCopyTimeoutId);
+            this._internalCopyTimeoutId = 0;
         }
 
         this._unbindShortcuts();
@@ -337,6 +453,7 @@ export default class AffixExtension extends Extension {
         this._pinned = [];
         this._history = [];
         this._items = [];
+        this._ignoreInternalText = null;
         this._settings = null;
         this._vkb = null;
         this._lastNormalWindow = null;
@@ -357,13 +474,15 @@ export default class AffixExtension extends Extension {
     _getVirtualKeyboard() {
         if (!this._vkb) {
             try {
-                // In modern GNOME Shell (45+ / 51+), get Clutter.Seat from the active input device
+                // Prefer the active input device's seat, falling back to the backend's default seat
                 const device = global.backend?.get_last_input_device?.();
-                const seat = device ? device.get_seat() : null;
+                const seat = device?.get_seat?.() ||
+                    global.stage?.context?.get_backend?.()?.get_default_seat?.() ||
+                    Clutter.get_default_backend?.()?.get_default_seat?.();
                 if (seat) {
                     this._vkb = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
                 } else {
-                    console.warn('[Affix] Could not retrieve Clutter.Seat from active input device');
+                    console.warn('[Affix] Could not retrieve Clutter.Seat for virtual keyboard');
                 }
             } catch (e) {
                 console.error(`[Affix] Failed to create virtual keyboard device: ${e}`);
@@ -406,21 +525,54 @@ export default class AffixExtension extends Extension {
             }
         });
 
+        // React to settings changes
+        this._settingsChangedId = this._settings.connect('changed', (settings, key) => {
+            if (key === 'paused') {
+                this._syncPausedState();
+            } else if (key === 'max-history-items') {
+                const maxItems = this._settings.get_int('max-history-items') || 25;
+                if (this._history.length > maxItems) {
+                    this._history.length = maxItems;
+                    this._rebuildMenu();
+                    this._queueSave();
+                }
+            }
+        });
+
         // Listen for system clipboard changes
         this._selection = global.display.get_selection();
         this._ownerChangedId = this._selection.connect('owner-changed', (sel, type) => {
-            if (type === Meta.SelectionType.SELECTION_CLIPBOARD) {
-                if (this._isInternalCopy) return;
+            if (type !== Meta.SelectionType.SELECTION_CLIPBOARD) return;
+            if (this._settings.get_boolean('paused')) return;
 
-                St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (cb, text) => {
-                    if (!text || !text.trim()) return;
-                    this._addClipboardText(text);
-                });
+            if (this._settings.get_boolean('ignore-password-managers')) {
+                try {
+                    const mimetypes = this._selection.get_mimetypes(Meta.SelectionType.SELECTION_CLIPBOARD);
+                    if (mimetypes.some(m => m.toLowerCase() === 'x-kde-passwordmanagerhint')) {
+                        return;
+                    }
+                } catch {
+                    // Continue if mimetypes cannot be queried
+                }
             }
+
+            St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (cb, text) => {
+                if (!this._settings) return;
+                if (!text || !text.trim()) return;
+                if (this._ignoreInternalText !== null && text === this._ignoreInternalText) {
+                    return;
+                }
+                this._addClipboardText(text);
+            });
         });
     }
 
     _teardownListeners() {
+        if (this._settingsChangedId && this._settings) {
+            this._settings.disconnect(this._settingsChangedId);
+            this._settingsChangedId = 0;
+        }
+
         if (this._focusWindowId) {
             global.display.disconnect(this._focusWindowId);
             this._focusWindowId = 0;
@@ -430,6 +582,17 @@ export default class AffixExtension extends Extension {
             this._selection.disconnect(this._ownerChangedId);
             this._ownerChangedId = 0;
         }
+        this._selection = null;
+    }
+
+    togglePaused() {
+        const next = !this._settings.get_boolean('paused');
+        this._settings.set_boolean('paused', next);
+    }
+
+    _syncPausedState() {
+        if (!this._indicator || !this._settings) return;
+        this._indicator.setPausedState(this._settings.get_boolean('paused'));
     }
 
     _snapshotTargetWindow() {
@@ -447,10 +610,19 @@ export default class AffixExtension extends Extension {
             win.get_sandboxed_app_id() ||
             ''
         ).toLowerCase();
-        return /ptyxis|terminal|console|alacritty|kitty|foot|wezterm|xterm|konsole|ghostty|blackbox|tilix|rio|guake|tilda/.test(wmClass);
+        if (/ptyxis|terminal|console|alacritty|kitty|foot|wezterm|xterm|konsole|ghostty|blackbox|tilix|rio|guake|tilda/.test(wmClass)) {
+            return true;
+        }
+        const custom = this._settings.get_string('custom-terminals')
+            .split(',')
+            .map(s => s.trim().toLowerCase())
+            .filter(Boolean);
+        return custom.some(term => wmClass.includes(term));
     }
 
     _addClipboardText(text) {
+        if (text.length > MAX_ENTRY_LENGTH) return;
+
         // If already in pinned, do nothing
         if (this._pinned.includes(text)) return;
 
@@ -474,31 +646,69 @@ export default class AffixExtension extends Extension {
         this._queueSave();
     }
 
+    _stageClipboardText(text) {
+        if (this._internalCopyTimeoutId) {
+            GLib.Source.remove(this._internalCopyTimeoutId);
+            this._internalCopyTimeoutId = 0;
+        }
+        this._ignoreInternalText = text;
+        this._internalCopyTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
+            this._internalCopyTimeoutId = 0;
+            this._ignoreInternalText = null;
+            return GLib.SOURCE_REMOVE;
+        });
+        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
+    }
+
+    copyOnly(text) {
+        if (!text) return;
+        this._stageClipboardText(text);
+        this._indicator.menu.close();
+    }
+
+    affixVisibleIndex(index) {
+        const visible = this._items.filter(it => it.visible);
+        if (index >= 0 && index < visible.length) {
+            this.affixItem(visible[index].rawText);
+        }
+    }
+
     affixItem(text) {
         if (!text) return;
 
+        const targetWindow = this._lastNormalWindow;
         const isTerminal = this._settings.get_boolean('smart-terminal-paste')
             ? this._isTargetTerminal()
             : false;
 
-        this._isInternalCopy = true;
-        St.Clipboard.get_default().set_text(St.ClipboardType.CLIPBOARD, text);
-
+        this._stageClipboardText(text);
         this._indicator.menu.close();
 
+        if (this._pasteTimeoutId) {
+            GLib.Source.remove(this._pasteTimeoutId);
+            this._pasteTimeoutId = 0;
+        }
+
         // Yield for window focus restoration, then inject keystroke
-        GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
+        this._pasteTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 80, () => {
+            this._pasteTimeoutId = 0;
             try {
-                if (this._lastNormalWindow) {
-                    this._lastNormalWindow.activate(global.get_current_time());
+                if (targetWindow) {
+                    targetWindow.activate(global.get_current_time());
                 }
 
                 const vkb = this._getVirtualKeyboard();
                 if (!vkb) return GLib.SOURCE_REMOVE;
 
                 let time = GLib.get_monotonic_time();
-                const press = (key) => vkb.notify_keyval(time++, key, Clutter.KeyState.PRESSED);
-                const release = (key) => vkb.notify_keyval(time++, key, Clutter.KeyState.RELEASED);
+                const press = (key) => {
+                    vkb.notify_keyval(time, key, Clutter.KeyState.PRESSED);
+                    time += 1000;
+                };
+                const release = (key) => {
+                    vkb.notify_keyval(time, key, Clutter.KeyState.RELEASED);
+                    time += 1000;
+                };
 
                 if (isTerminal) {
                     press(Clutter.KEY_Control_L);
@@ -515,8 +725,6 @@ export default class AffixExtension extends Extension {
                 }
             } catch (e) {
                 console.error(`[Affix] Failed to inject keystroke: ${e}`);
-            } finally {
-                this._isInternalCopy = false;
             }
             return GLib.SOURCE_REMOVE;
         });
@@ -576,6 +784,18 @@ export default class AffixExtension extends Extension {
         this._indicator.pinnedHeader.visible = hasVisiblePinned;
         this._indicator.historyHeader.visible = hasVisibleHistory;
         this._indicator.emptyItem.visible = (!hasVisiblePinned && !hasVisibleHistory);
+        this._updateQuickIndices();
+    }
+
+    _updateQuickIndices() {
+        let idx = 0;
+        for (const item of this._items) {
+            if (item.visible) {
+                item.setQuickIndex(idx++);
+            } else {
+                item.setQuickIndex(-1);
+            }
+        }
     }
 
     getFirstVisibleItem() {
@@ -585,34 +805,45 @@ export default class AffixExtension extends Extension {
     _rebuildMenu() {
         if (!this._indicator) return;
 
+        // Track focused visible item index so keyboard navigation survives rebuilds
+        let focusedVisibleIdx = -1;
+        if (this._indicator.menu.isOpen) {
+            const keyFocus = global.stage?.get_key_focus?.();
+            if (keyFocus) {
+                const visibleBefore = this._items.filter(it => it.visible);
+                focusedVisibleIdx = visibleBefore.findIndex(
+                    it => it === keyFocus || it.contains(keyFocus)
+                );
+            }
+        }
+
         this._indicator.pinnedSection.removeAll();
         this._indicator.historySection.removeAll();
         this._items = [];
 
+        const itemCallbacks = {
+            onSelect: (t) => this.affixItem(t),
+            onCopyOnly: (t) => this.copyOnly(t),
+            onQuickPaste: (idx) => this.affixVisibleIndex(idx),
+            onTogglePin: (t) => this.togglePin(t),
+            onDelete: (t) => this.deleteItem(t),
+            onActive: null,
+        };
+
         // Build pinned items
         for (const text of this._pinned) {
-            const item = new AffixItem(
-                text,
-                true,
-                (t) => this.affixItem(t),
-                (t) => this.togglePin(t),
-                (t) => this.deleteItem(t),
-                null
-            );
+            const item = new AffixItem(text, true, itemCallbacks);
             this._indicator.pinnedSection.addMenuItem(item);
             this._items.push(item);
         }
 
         // Build history items
+        const historyCallbacks = {
+            ...itemCallbacks,
+            onActive: (it) => this._indicator.ensureVisible(it),
+        };
         for (const text of this._history) {
-            const item = new AffixItem(
-                text,
-                false,
-                (t) => this.affixItem(t),
-                (t) => this.togglePin(t),
-                (t) => this.deleteItem(t),
-                (it) => this._indicator.ensureVisible(it)
-            );
+            const item = new AffixItem(text, false, historyCallbacks);
             this._indicator.historySection.addMenuItem(item);
             this._items.push(item);
         }
@@ -626,7 +857,24 @@ export default class AffixExtension extends Extension {
         this._indicator.emptyItem.visible = (totalCount === 0);
 
         this._indicator.countLabel.text = `${this._history.length} items (${this._pinned.length} pinned)`;
+
+        const query = this._indicator.searchEntry.get_text();
+        if (query) {
+            this.filter(query);
+        } else {
+            this._updateQuickIndices();
+        }
         this._menuDirty = false;
+
+        if (this._indicator.menu.isOpen && focusedVisibleIdx !== -1) {
+            const visibleAfter = this._items.filter(it => it.visible);
+            if (visibleAfter.length > 0) {
+                const targetIdx = Math.min(focusedVisibleIdx, visibleAfter.length - 1);
+                visibleAfter[targetIdx].grab_key_focus();
+            } else {
+                this._indicator.searchEntry.grab_key_focus();
+            }
+        }
     }
 
     _loadHistory() {
@@ -653,6 +901,7 @@ export default class AffixExtension extends Extension {
         if (this._saveTimeoutId) {
             GLib.Source.remove(this._saveTimeoutId);
             this._saveTimeoutId = 0;
+            this._saveHistory(true);
         }
 
         this._saveTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
@@ -662,7 +911,7 @@ export default class AffixExtension extends Extension {
         });
     }
 
-    _saveHistory() {
+    _saveHistory(sync = false) {
         try {
             const configDir = GLib.build_filenamev([GLib.get_user_config_dir(), 'affix']);
             GLib.mkdir_with_parents(configDir, 0o755);
@@ -673,15 +922,26 @@ export default class AffixExtension extends Extension {
                 pinned: this._pinned,
                 history: this._history,
             }, null, 2);
+            const bytes = new TextEncoder().encode(json);
 
-            file.replace_contents_async(
-                new TextEncoder().encode(json),
-                null,
-                false,
-                Gio.FileCreateFlags.REPLACE_DESTINATION,
-                null,
-                null
-            );
+            if (sync) {
+                file.replace_contents(
+                    bytes,
+                    null,
+                    false,
+                    Gio.FileCreateFlags.REPLACE_DESTINATION,
+                    null
+                );
+            } else {
+                file.replace_contents_async(
+                    bytes,
+                    null,
+                    false,
+                    Gio.FileCreateFlags.REPLACE_DESTINATION,
+                    null,
+                    null
+                );
+            }
         } catch (e) {
             console.error(`[Affix] Error saving history: ${e}`);
         }

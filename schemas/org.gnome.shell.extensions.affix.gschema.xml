@@ -16,5 +16,20 @@
       <summary>Smart Terminal Paste</summary>
       <description>Automatically detect terminal emulators and use Ctrl+Shift+V</description>
     </key>
+    <key name="custom-terminals" type="s">
+      <default>''</default>
+      <summary>Custom Terminal Classes</summary>
+      <description>Comma-separated list of additional terminal WM_CLASS or app IDs</description>
+    </key>
+    <key name="ignore-password-managers" type="b">
+      <default>true</default>
+      <summary>Ignore Password Managers</summary>
+      <description>Skip recording clipboard entries tagged with x-kde-passwordManagerHint</description>
+    </key>
+    <key name="paused" type="b">
+      <default>false</default>
+      <summary>Pause Clipboard History</summary>
+      <description>Temporarily stop recording new clipboard entries</description>
+    </key>
   </schema>
 </schemalist>

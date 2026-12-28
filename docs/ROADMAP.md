@@ -10,9 +10,10 @@
 - [x] Non-blocking JSON persistence in XDG config directory
 
 ## Phase 2: Planned Enhancements
-- [ ] Configurable hotkeys via GNOME Settings UI
+- [x] Configurable hotkeys via GNOME Settings UI
 - [ ] Export/import pinned bookmarks
-- [ ] Quick paste numeric shortcuts (1-9)
+- [x] Quick paste numeric shortcuts (1-9)
+- [x] Password manager hint filtering & pause/incognito mode
 
 ## Deliberately Out of Scope
 - Heavy background daemons or external databases (preserves zero-bloat architecture)
